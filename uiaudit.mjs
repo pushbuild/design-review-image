@@ -15,7 +15,10 @@ const out = opt("--out", "uiaudit"), expect = all("--expect"), scale = Number(op
 const widths = opt("--widths", "320,360,375,390,414,480,600,768,820,1024,1280,1440,1920").split(",").map(Number);
 const AUDIT = fs.readFileSync(new URL("./uiaudit.js", import.meta.url), "utf8");
 
-const browser = await chromium.launch();
+// Never load Google ads from a test: AdSense can count it as invalid traffic.
+const NO_ADS = ["--host-resolver-rules=MAP googlesyndication.com ~NOTFOUND, MAP *.googlesyndication.com ~NOTFOUND, MAP doubleclick.net ~NOTFOUND, MAP *.doubleclick.net ~NOTFOUND, MAP googleadservices.com ~NOTFOUND, MAP *.googleadservices.com ~NOTFOUND, MAP adtrafficquality.google ~NOTFOUND, MAP *.adtrafficquality.google ~NOTFOUND, MAP adservice.google.com ~NOTFOUND, MAP fundingchoicesmessages.google.com ~NOTFOUND"];
+const AD_HOST = /^https?:\/\/([^/]+\.)?(googlesyndication\.com|doubleclick\.net|googleadservices\.com|adtrafficquality\.google|adservice\.google\.com|fundingchoicesmessages\.google\.com)[/:]/;   // blocked on purpose, so not a failed load
+const browser = await chromium.launch({ args: NO_ADS });
 const ctx = await browser.newContext({ viewport: { width: widths[0], height: 800 }, colorScheme: argv.includes("--dark") ? "dark" : "light" });
 const page = await ctx.newPage();
 // A page that loaded without its CSS or images audits as a wreck: every finding is false. A stylesheet, font, script or
@@ -23,7 +26,7 @@ const page = await ctx.newPage();
 // failing ⇒ report "load incomplete" and no findings.
 const failed = new Set(), origin = /^https?:/.test(url) ? new URL(url).origin : null;
 page.on("requestfailed", r => { const t = r.resourceType();
-  if (!TRANSIENT.test(r.failure()?.errorText || "")) return;   // ERR_BLOCKED_BY_ORB etc. fail the same in a real browser
+  if (AD_HOST.test(r.url()) || !TRANSIENT.test(r.failure()?.errorText || "")) return;   // ERR_BLOCKED_BY_ORB etc. fail the same in a real browser
   if (/stylesheet|font|script/.test(t) || (t === "image" && (!origin || r.url().startsWith(origin)))) failed.add(`${r.url()} (${r.failure()?.errorText})`); });
 // Under parallel load a server answers CSS with 429/5xx (no requestfailed event) and the page measures unstyled:
 // objectFit "fill" everywhere, 40+ tap targets. Count those as transient too, and after load

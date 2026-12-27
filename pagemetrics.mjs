@@ -10,14 +10,17 @@ const TRANSIENT = /ERR_(NETWORK_CHANGED|CONNECTION_(RESET|REFUSED|CLOSED|ABORTED
 import { writeFileSync } from "fs";
 const [out, ...urls] = process.argv.slice(2);
 const VIEWS = [[390, 844], [1280, 900]];
-const b = await chromium.launch(); const res = [], base = out.replace(/\.json$/, "");
+// Never load Google ads from a test: AdSense can count it as invalid traffic.
+const NO_ADS = ["--host-resolver-rules=MAP googlesyndication.com ~NOTFOUND, MAP *.googlesyndication.com ~NOTFOUND, MAP doubleclick.net ~NOTFOUND, MAP *.doubleclick.net ~NOTFOUND, MAP googleadservices.com ~NOTFOUND, MAP *.googleadservices.com ~NOTFOUND, MAP adtrafficquality.google ~NOTFOUND, MAP *.adtrafficquality.google ~NOTFOUND, MAP adservice.google.com ~NOTFOUND, MAP fundingchoicesmessages.google.com ~NOTFOUND"];
+const AD_HOST = /^https?:\/\/([^/]+\.)?(googlesyndication\.com|doubleclick\.net|googleadservices\.com|adtrafficquality\.google|adservice\.google\.com|fundingchoicesmessages\.google\.com)[/:]/;   // blocked on purpose, so not a failed load
+const b = await chromium.launch({ args: NO_ADS }); const res = [], base = out.replace(/\.json$/, "");
 for (const [n, u0] of urls.entries()) for (const [w, h] of VIEWS) {
   const u = /^https?:|^file:/.test(u0) ? u0 : "file://" + u0;
   // Stylesheets, fonts, scripts or same-origin images failing at the network level make every metric false: retry,
   // then report "load incomplete".
   const p = await b.newPage({ viewport: { width: w, height: h } }), failed = new Set(), org = /^https?:/.test(u) ? new URL(u).origin : null;
   p.on("requestfailed", r => { const t = r.resourceType();
-    if (!TRANSIENT.test(r.failure()?.errorText || "")) return;
+    if (AD_HOST.test(r.url()) || !TRANSIENT.test(r.failure()?.errorText || "")) return;
     if (/stylesheet|font|script/.test(t) || (t === "image" && (!org || r.url().startsWith(org)))) failed.add(r.url()); });
   // A 429/5xx stylesheet fires no requestfailed but leaves the page unstyled (parallel load); so does any sheet that never applied.
   const st = new Map(); p.on("response", r => { const c = r.status(); st.set(r.url(), c);
